@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.14.0 (17.12.2026)
+- Ab dem Kalenderjahr 2027 gibt es für die Sachkosten nur noch ein Planbudget ohne Aufteilung. Im Dialog „Planbudget“ steht dafür ein Feld „Planbudget Sachkosten“, die Übersicht der Planbudgets hat eine Spalte Sachkosten.
+- Das IST bleibt aufgeteilt in Werbung, Reise/KfZ/Schulung und Sonstiges. Statt eines eigenen Verbrauchs zeigt das Tool bei diesen Kostenarten ihren Anteil am Sachkostenplan, für IST und Hochrechnung. Zusammen ergeben die Anteile den Verbrauch der Sachkosten. Restbudget und Ampel gibt es nur für die Sachkosten insgesamt.
+- Die Übernahme aus 2026 nach 2027 fasst Werbung, Reise/KfZ/Schulung und Sonstiges zu einem Sachkostenbetrag zusammen. Schon eingetragene Planbudgets für 2027 mit Aufteilung zählt das Tool als Summe.
+- Bis 2026 bleibt alles wie bisher.
+
 ## 0.13.6 (12.11.2026)
 - Die drei Prozentzahlen unter dem EWA-Wert stehen jetzt jeweils in einer Zeile, die Texte sind kürzer: „vom Sachkostenplan“, „durch IST ausgeschöpft“ und „durch Hochrechnung ausgeschöpft“.
 

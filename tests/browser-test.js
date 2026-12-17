@@ -175,6 +175,11 @@ function pruefe(bedingung, text) {
   await page.click("dialog button[type=submit]");
   await page.waitForSelector("#protokoll >> text=Übernahme aus 2026");
   pruefe(await page.isVisible("text=Planbudgets aus 2026 sind übernommen."), "Planbudgets aus dem Vorjahr übernehmen");
+  pruefe((await page.locator(".planbudgettabelle thead").first().innerText()).indexOf("Werbung") < 0, "2027: Planbudgets ohne Aufteilung der Sachkosten");
+  await page.click('[data-budget="ks-411"]');
+  await page.waitForSelector("dialog[open] #w-sachkosten");
+  pruefe(await page.locator("dialog[open] #w-werbung").count() === 0, "2027: ein Feld für das Planbudget der Sachkosten");
+  await page.keyboard.press("Escape");
   pruefe(await page.locator("#protokoll tbody tr").count() > 0, "Übernahme steht im Änderungsprotokoll");
   const [xlsx] = await Promise.all([page.waitForEvent("download"), page.click("[data-excel]")]);
   pruefe(xlsx.suggestedFilename().startsWith("Budgetdashboard_2027_"), "Excel-Datei im Browserbetrieb");

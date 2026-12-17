@@ -383,6 +383,7 @@ test("Gleiche Konstanten in JavaScript und api.ashx", () => {
   const cs = fs.readFileSync(path.join(__dirname, "..", "app", "api.ashx"), "utf8");
   const js = fs.readFileSync(path.join(__dirname, "..", "app", "js", "design.js"), "utf8");
   assert.ok(cs.includes('StandardPasswort = "' + D.STANDARD_PASSWORT + '"'));
+  assert.ok(cs.includes("SachGesamtAb = " + D.SACH_GESAMT_AB + ";"));
   const farben = [...js.matchAll(/id: "([a-z]+)", name:/g)].map((m) => m[1]);
   assert.strictEqual(farben.length, 10);
   farben.forEach((f) => assert.ok(cs.includes('"' + f + '"'), f));
@@ -461,6 +462,41 @@ test("Planbudgets aus dem Vorjahr übernehmen", () => {
   D.setzeBudget(d, 2025, "ks", "412", { pkId: 1, pkAd: 0, werbung: 0, reise: 0, sonstiges: 0 }, "xv10001");
   D.loescheNummer(d, "ks", "412");
   assert.deepStrictEqual(D.uebernahmeListe(d, 2025, 2027, false), ["ks-410", "ks-411", "pn-41000101"]);
+});
+
+test("Planbudget ab 2027: Sachkosten ohne Aufteilung, IST weiter aufgeteilt (Michael, 17.12.2026)", () => {
+  const d = daten();
+  D.speichereNummer(d, "ks", "", "410", []);
+  D.speichereNummer(d, "ks", "", "411", []);
+  assert.strictEqual(D.sachGesamt(2026), false);
+  assert.strictEqual(D.sachGesamt("2027"), true);
+  assert.deepStrictEqual(D.positionenFuer(2027).map((p) => p.id), ["pkId", "pkAd", "sachkosten"]);
+  /* 2027: ein Betrag für die Sachkosten, Aufteilung wird nicht gespeichert */
+  assert.strictEqual(D.setzeBudget(d, 2027, "ks", "410", { pkId: "100,00", pkAd: 0, sachkosten: "60,50", werbung: 5 }, "xv10001"), "");
+  assert.deepStrictEqual(d.budgets["2027"]["ks-410"], { pkId: 100, pkAd: 0, sachkosten: 60.5 });
+  assert.match(D.setzeBudget(d, 2027, "ks", "411", { pkId: 1, pkAd: 0, sachkosten: "x" }, "xv10001"), /Sachkosten/);
+  const w = D.budgetVon(d, 2027, "ks", "410");
+  assert.strictEqual(w.sachkosten, 60.5);
+  assert.strictEqual(w.gesamt, 160.5);
+  assert.strictEqual(w.aufgeteilt, false);
+  assert.strictEqual(w.werbung, 0);
+  /* Einträge für 2027 aus der Zeit vor 0.14.0 mit Aufteilung zählen als Summe */
+  d.budgets["2027"]["ks-411"] = { pkId: 0, pkAd: 0, werbung: 1, reise: 2, sonstiges: 3 };
+  assert.strictEqual(D.budgetVon(d, 2027, "ks", "411").sachkosten, 6);
+  assert.strictEqual(D.budgetVon(d, 2027, "ks", "411").werbung, 0);
+  assert.strictEqual(D.summe([w, D.budgetVon(d, 2027, "ks", "411")]).aufgeteilt, false);
+  /* bis 2026 bleibt die Aufteilung */
+  assert.strictEqual(D.setzeBudget(d, 2026, "ks", "410", { pkId: 0, pkAd: 0, werbung: 10, reise: 20, sonstiges: 30 }, "xv10001"), "");
+  assert.strictEqual(D.budgetVon(d, 2026, "ks", "410").aufgeteilt, undefined);
+  assert.strictEqual(D.budgetVon(d, 2026, "ks", "410").werbung, 10);
+  /* Übernahme 2026 → 2027 fasst die Sachkosten zusammen */
+  assert.deepStrictEqual(D.uebernahmeListe(d, 2026, 2027, true), ["ks-410"]);
+  assert.strictEqual(D.uebernehmeBudgets(d, 2026, 2027, true, "xv10001"), "");
+  assert.deepStrictEqual(d.budgets["2027"]["ks-410"], { pkId: 0, pkAd: 0, sachkosten: 60 });
+  assert.deepStrictEqual(D.uebernahmeListe(d, 2026, 2027, true), []);
+  /* rückwärts landet der Betrag unter Sonstiges */
+  assert.deepStrictEqual(D.werteFuerJahr({ pkId: 1, pkAd: 2, sachkosten: 3 }, "ks", 2026), { pkId: 1, pkAd: 2, werbung: 0, reise: 0, sonstiges: 3 });
+  assert.deepStrictEqual(D.werteFuerJahr({ betrag: 5 }, "pn", 2027), { betrag: 5 });
 });
 
 test("Ampelgrenzen", () => {

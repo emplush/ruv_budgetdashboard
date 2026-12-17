@@ -73,7 +73,7 @@
         "<dt>Kostenstelle</dt><dd>Drei Ziffern, zum Beispiel 410. Gruppenleitungen bekommen Kostenstellen zugewiesen.</dd>" +
         "<dt>Übergreifende Kostenstelle und Unterkostenstelle</dt><dd>Eine Kostenstelle kann mehrere Unterkostenstellen haben. Es gibt nur diese eine Ebene. Jede Unterkostenstelle gehört zu höchstens einer übergreifenden Kostenstelle. In Tabellen hängen Unterkostenstellen eingerückt an ihrer Kostenstelle.</dd>" +
         "<dt>Projektnummer</dt><dd>Acht Ziffern, zum Beispiel 41000101. Sie gehört meist zu einer Kostenstelle. Key Account Manager bekommen Projektnummern zugewiesen.</dd>" +
-        "<dt>Planbudget</dt><dd>Das geplante Budget für ein Kalenderjahr. Bei Kostenstellen aufgeteilt in Personalkosten ID, Personalkosten AD und Sachkosten (Werbung, Reise/KfZ/Schulung, Sonstiges). Projektnummern haben nur einen Betrag.</dd>" +
+        "<dt>Planbudget</dt><dd>Das geplante Budget für ein Kalenderjahr. Bei Kostenstellen aufgeteilt in Personalkosten ID, Personalkosten AD und Sachkosten. Bis 2026 sind die Sachkosten in Werbung, Reise/KfZ/Schulung und Sonstiges aufgeteilt, ab 2027 gibt es für sie nur einen Betrag. Projektnummern haben nur einen Betrag.</dd>" +
         "<dt>Einzelbudget</dt><dd>Das Planbudget, das für eine Kostenstelle selbst eingetragen ist. Es enthält ihre Projektnummern.</dd>" +
         "<dt>Gesamtbudget</dt><dd>Bei einer übergreifenden Kostenstelle: Einzelbudget plus die Planbudgets aller Unterkostenstellen. Die Unterkostenstellen zählen nur hier und nicht noch einmal im Abteilungsbudget.</dd>" +
         "<dt>Abteilungsbudget</dt><dd>Summe der obersten Kostenstellen plus Projektnummern ohne Kostenstelle.</dd>" +
@@ -124,6 +124,10 @@
         bild("planbudget-eintragen", "Planbudget einer Kostenstelle eintragen", true) +
         "<p>Für eine übergreifende Kostenstelle trägst Du nur ihr Einzelbudget ein, inklusive ihrer Projektnummern. Das Gesamtbudget rechnet das Tool aus Einzelbudget und Unterkostenstellen.</p>" +
         "<p>Für eine Projektnummer gibt es nur einen Betrag ohne Kostenarten.</p>" +
+        "<h3>Sachkosten ab 2027</h3>" +
+        "<p>Ab dem Kalenderjahr 2027 trägst Du für die Sachkosten nur noch ein Planbudget ein, ohne Aufteilung in Werbung, Reise/KfZ/Schulung und Sonstiges. Das IST aus dem KST-Bericht zeigt das Tool weiter aufgeteilt. " +
+        "Bei Werbung, Reise/KfZ/Schulung und Sonstiges steht dann statt eines eigenen Verbrauchs ihr <strong>Anteil am Sachkostenplan</strong>: IST der Kostenart geteilt durch das Planbudget der Sachkosten. Zusammen ergeben die drei Anteile den Verbrauch der Sachkosten. " +
+        "Restbudget und Ampel gibt es nur für die Sachkosten insgesamt. Übernimmst Du Planbudgets aus 2026 nach 2027, fasst das Tool die drei Beträge zu einem Sachkostenbetrag zusammen.</p>" +
         tipp("Fehlt einer Kostenstelle oder Projektnummer noch ein Planbudget, weist Dich die Startseite darauf hin.") +
         "<h3>Planbudgets aus dem Vorjahr übernehmen</h3>" +
         "<p>Für ein neues Kalenderjahr musst Du nicht alles neu eintragen. Gibt es im Vorjahr Planbudgets, steht über den Kennzahlen der Knopf „Planbudgets aus … übernehmen“.</p>" +

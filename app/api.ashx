@@ -29,7 +29,7 @@
  *   POST kosten-speichern        <- {id,pn,datum,betrag,text}                (Abteilungsleitung, Key Account Manager ihrer Projektnummer; id leer = neu)
  *   POST kosten-loeschen         <- {id}                                     (ebenso)
  *   POST ist-wiederherstellen    <- {id}                                               (Administrator, Abteilungsleitung)
- *   POST budget-speichern        <- {jahr,art,nummer,werte:{pkId,pkAd,werbung,reise,sonstiges} oder bei pn {betrag}} (Abteilungsleitung)
+ *   POST budget-speichern        <- {jahr,art,nummer,werte:{pkId,pkAd,werbung,reise,sonstiges}, ab 2027 {pkId,pkAd,sachkosten}, bei pn {betrag}} (Abteilungsleitung)
  *   POST budgets-uebernehmen     <- {von,nach,ueberschreiben}  Planbudgets eines Jahres als Vorlage (Abteilungsleitung)
  *   POST ampel-speichern         <- {imPlanBis,knappBis}  Grenzen der Ampel in Prozent (Abteilungsleitung)
  *   GET  sicherung               -> {art:"budgetdashboard-sicherung",version,erstellt,daten} vollständiger Stand (Administrator)
@@ -115,7 +115,7 @@ public class BdErgebnis
 
 public static class BdKern
 {
-    public const string Version = "0.13.6";
+    public const string Version = "0.14.0";
     public const string CookieName = "budgetdashboard_sitzung";
     public const int MaxBytes = 20 * 1024 * 1024;
     private const int AnzahlSicherungen = 50;
@@ -136,6 +136,10 @@ public static class BdKern
 
     private static readonly string[] Rollen = { "admin", "al", "gl", "kam" };
     private static readonly string[] Positionen = { "pkId", "pkAd", "werbung", "reise", "sonstiges" };
+    // Ab 2027 (Michael, 17.12.2026): Planbudget der Sachkosten nur als ein Betrag, gleich wie SACH_GESAMT_AB in js/daten.js. IST bleibt aufgeteilt.
+    private const int SachGesamtAb = 2027;
+    private static readonly string[] PositionenGesamt = { "pkId", "pkAd", "sachkosten" };
+    private static bool SachGesamt(string jahr) { int j; return int.TryParse(jahr, out j) && j >= SachGesamtAb; }
     private static readonly string[] Gaengig = { "passwort", "password", "qwertz", "qwerty", "123456", "abcdef", "willkommen", "budget", "geheim", "admin" };
     /// <summary>Farbdesigns aus js/design.js</summary>
     private static readonly HashSet<string> Farben = new HashSet<string> { "klassik", "wiesbaden", "rheingau", "taunus", "sandstein", "abendrot", "genossenschaft", "schiefer", "mitternacht", "rheinufer" };
@@ -767,7 +771,7 @@ public static class BdKern
     }
 
     private static readonly Dictionary<string, string> PositionsNamen = new Dictionary<string, string> {
-        { "pkId", "Personalkosten ID" }, { "pkAd", "Personalkosten AD" }, { "werbung", "Werbung" }, { "reise", "Reise/KfZ/Schulung" }, { "sonstiges", "Sonstiges" } };
+        { "pkId", "Personalkosten ID" }, { "pkAd", "Personalkosten AD" }, { "werbung", "Werbung" }, { "reise", "Reise/KfZ/Schulung" }, { "sonstiges", "Sonstiges" }, { "sachkosten", "Sachkosten" } };
 
     private static void BudgetSetzen(Dictionary<string, object> daten, string jahr, string art, string nummer, Dictionary<string, object> werte, string kennung)
     {
@@ -782,7 +786,7 @@ public static class BdKern
             if (b == null) throw new Fehler(400, "Prüfe bitte den Betrag. Erlaubt sind Beträge ab 0,00 EUR, zum Beispiel 12.500,00 EUR.");
             neu["betrag"] = b.Value;
         }
-        else foreach (var p in Positionen)
+        else foreach (var p in (SachGesamt(jahr) ? PositionenGesamt : Positionen))
         {
             var z = LeseBetrag(G(werte, p));
             if (z == null) throw new Fehler(400, "Prüfe bitte den Betrag bei „" + PositionsNamen[p] + "“. Erlaubt sind Beträge ab 0,00 EUR, zum Beispiel 12.500,00 EUR.");
@@ -839,17 +843,37 @@ public static class BdKern
             int i = s.IndexOf('-');
             if (i < 0 || FindeNummer(daten, s.Substring(0, i), s.Substring(i + 1)) == null) return false;
             if (ziel.ContainsKey(s) && !ueberschreiben) return false;
-            return !GleicheWerte(G(ziel, s) as Dictionary<string, object>, G(quelle, s) as Dictionary<string, object>);
+            return !GleicheWerte(G(ziel, s) as Dictionary<string, object>, WerteFuerJahr(G(quelle, s) as Dictionary<string, object>, s.Substring(0, i), nach));
         }).OrderBy(s => s, StringComparer.Ordinal).ToList();
         if (liste.Count == 0) throw new Fehler(400, "Aus " + von + " gibt es nichts zu übernehmen.");
         budgets[nach] = ziel;
         foreach (var s in liste)
         {
             int i = s.IndexOf('-');
-            var werte = Kopie(quelle[s]) as Dictionary<string, object>;
+            var werte = Kopie(WerteFuerJahr(quelle[s] as Dictionary<string, object>, s.Substring(0, i), nach)) as Dictionary<string, object>;
             Protokollieren(daten, nach, s.Substring(0, i), s.Substring(i + 1), werte, kennung, "Übernahme aus " + von);
             ziel[s] = werte;
         }
+    }
+
+    private static decimal Zahl(Dictionary<string, object> w, string k)
+    {
+        object z = G(w, k);
+        if (z == null) return 0m;
+        try { return Convert.ToDecimal(z, CultureInfo.InvariantCulture); } catch { return 0m; }
+    }
+
+    /// <summary>Werte eines Planbudgets in der Form des Zieljahres (gleich wie werteFuerJahr in js/daten.js).</summary>
+    private static Dictionary<string, object> WerteFuerJahr(Dictionary<string, object> w, string art, string jahr)
+    {
+        if (art != "ks" || w == null || w.ContainsKey("betrag")) return w;
+        bool aufgeteilt = w.ContainsKey("werbung") || w.ContainsKey("reise") || w.ContainsKey("sonstiges");
+        decimal sach = aufgeteilt ? Zahl(w, "werbung") + Zahl(w, "reise") + Zahl(w, "sonstiges") : Zahl(w, "sachkosten");
+        sach = Math.Round(sach, 2, MidpointRounding.AwayFromZero);
+        decimal pkId = Math.Round(Zahl(w, "pkId"), 2, MidpointRounding.AwayFromZero), pkAd = Math.Round(Zahl(w, "pkAd"), 2, MidpointRounding.AwayFromZero);
+        if (SachGesamt(jahr)) return new Dictionary<string, object> { { "pkId", pkId }, { "pkAd", pkAd }, { "sachkosten", sach } };
+        if (aufgeteilt) return w;
+        return new Dictionary<string, object> { { "pkId", pkId }, { "pkAd", pkAd }, { "werbung", 0m }, { "reise", 0m }, { "sonstiges", sach } };
     }
 
     // ---------- Gesamtsicherung (gleich wie pruefeSicherung in js/daten.js) ----------

@@ -36,6 +36,17 @@
     { id: "reise", name: "Reise/KfZ/Schulung", sach: true },
     { id: "sonstiges", name: "Sonstiges", sach: true }
   ];
+  /* Ab 2027 (Michael, 17.12.2026) gibt es für die Sachkosten nur noch ein Planbudget ohne Aufteilung.
+     IST, Hochrechnung und Vorjahr bleiben in Werbung, Reise/KfZ/Schulung und Sonstiges aufgeteilt. Gleich wie SachGesamtAb in api.ashx. */
+  var SACH_GESAMT_AB = 2027;
+  var POSITIONEN_GESAMT = [
+    { id: "pkId", name: "Personalkosten ID" },
+    { id: "pkAd", name: "Personalkosten AD" },
+    { id: "sachkosten", name: "Sachkosten", sach: true }
+  ];
+  function sachGesamt(jahr) { return Number(jahr) >= SACH_GESAMT_AB; }
+  /* Eingabefelder des Planbudgets einer Kostenstelle in einem Kalenderjahr */
+  function positionenFuer(jahr) { return sachGesamt(jahr) ? POSITIONEN_GESAMT : POSITIONEN; }
   var MAX_BETRAG = 999999999.99;
 
   /* ---------- Hilfen ---------- */
@@ -500,8 +511,23 @@
       return p;
     }
     var aus = mitSummen(w);
+    if (sachGesamt(jahr)) { aus.werbung = 0; aus.reise = 0; aus.sonstiges = 0; aus.aufgeteilt = false; }
     aus.vorhanden = !!w;
     return aus;
+  }
+
+  /* Planbudget einer Kostenstelle in der Form ab 2027: Sachkosten als ein Betrag (für die Übernahme aus früheren Jahren) */
+  function alsSachGesamt(w) {
+    if (!w || w.betrag !== undefined) return w;
+    return { pkId: runde(Number(w.pkId) || 0), pkAd: runde(Number(w.pkAd) || 0), sachkosten: mitSummen(w).sachkosten };
+  }
+
+  /* Werte eines Planbudgets in der Form des Zieljahres. Rückwärts (ab 2027 in ein früheres Jahr) landet der Sachkostenbetrag unter Sonstiges. */
+  function werteFuerJahr(w, art, jahr) {
+    if (art !== "ks" || !w || w.betrag !== undefined) return w;
+    if (sachGesamt(jahr)) return alsSachGesamt(w);
+    if (w.werbung !== undefined || w.reise !== undefined || w.sonstiges !== undefined) return w;
+    return { pkId: runde(Number(w.pkId) || 0), pkAd: runde(Number(w.pkAd) || 0), werbung: 0, reise: 0, sonstiges: runde(Number(w.sachkosten) || 0) };
   }
 
   function runde(z) { return Math.round(z * 100) / 100; }
@@ -521,10 +547,11 @@
       (daten.budgets[String(jahr)] || (daten.budgets[String(jahr)] = {}))[art + "-" + nummer] = neu;
       return "";
     }
-    for (var i = 0; i < POSITIONEN.length; i++) {
-      var z = leseBetrag(werte[POSITIONEN[i].id]);
-      if (z === null) return "Prüfe bitte den Betrag bei „" + POSITIONEN[i].name + "“. Erlaubt sind Beträge ab 0,00 EUR, zum Beispiel 12.500,00 EUR.";
-      neu[POSITIONEN[i].id] = z;
+    var pos = positionenFuer(jahr);
+    for (var i = 0; i < pos.length; i++) {
+      var z = leseBetrag(werte[pos[i].id]);
+      if (z === null) return "Prüfe bitte den Betrag bei „" + pos[i].name + "“. Erlaubt sind Beträge ab 0,00 EUR, zum Beispiel 12.500,00 EUR.";
+      neu[pos[i].id] = z;
     }
     protokolliere(daten, jahr, art, nummer, neu, kennung, "Eintrag", zeit);
     var j = daten.budgets[String(jahr)] || (daten.budgets[String(jahr)] = {});
@@ -559,7 +586,7 @@
       var teile = s.split("-");
       if (!findeNummer(daten, teile[0], teile[1])) return false;
       if (ziel[s] && !ueberschreiben) return false;
-      return !gleicheWerte(ziel[s], quelle[s]);
+      return !gleicheWerte(ziel[s], werteFuerJahr(quelle[s], teile[0], nach));
     }).sort();
   }
 
@@ -569,7 +596,7 @@
     if (!liste.length) return "Aus " + von + " gibt es nichts zu übernehmen.";
     var ziel = daten.budgets[String(nach)] || (daten.budgets[String(nach)] = {});
     liste.forEach(function (s) {
-      var teile = s.split("-"), werte = kopie(daten.budgets[String(von)][s]);
+      var teile = s.split("-"), werte = kopie(werteFuerJahr(daten.budgets[String(von)][s], teile[0], nach));
       protokolliere(daten, nach, teile[0], teile[1], werte, kennung, "Übernahme aus " + von, zeit);
       ziel[s] = werte;
     });
@@ -626,6 +653,7 @@
     var unter = (e && e.unter || []).map(function (u) { return { nummer: u, budget: budgetVon(daten, jahr, "ks", u) }; });
     var pns = (daten.projekte || []).filter(function (n) { return n.ks === nummer; });
     var projekte = summe(pns.map(function (n) { return budgetVon(daten, jahr, "pn", n.nummer); }));
+    if (sachGesamt(jahr)) projekte.aufgeteilt = false;
     var eigen = differenz(eingetragen, projekte);
     eigen.vorhanden = eingetragen.vorhanden;
     var gesamt = eingetragen;
@@ -652,6 +680,7 @@
   function summe(budgets) {
     var s = { pkId: 0, pkAd: 0, werbung: 0, reise: 0, sonstiges: 0, sachkosten: 0, personalkosten: 0, projekt: 0, gesamt: 0 };
     budgets.forEach(function (b) { Object.keys(s).forEach(function (k) { s[k] = runde(s[k] + (b[k] || 0)); }); });
+    s.aufgeteilt = !budgets.some(function (b) { return b.aufgeteilt === false; });
     return s;
   }
 
@@ -886,7 +915,9 @@
   function mitSummen(w) {
     var aus = {};
     POSITIONEN.forEach(function (p) { aus[p.id] = w ? Number(w[p.id]) || 0 : 0; });
-    aus.sachkosten = runde(aus.werbung + aus.reise + aus.sonstiges);
+    /* Planbudget ab 2027: nur ein Betrag für die Sachkosten ohne Aufteilung */
+    var nurSumme = w && w.sachkosten !== undefined && w.werbung === undefined && w.reise === undefined && w.sonstiges === undefined;
+    aus.sachkosten = nurSumme ? runde(Number(w.sachkosten) || 0) : runde(aus.werbung + aus.reise + aus.sonstiges);
     aus.personalkosten = runde(aus.pkId + aus.pkAd);
     /* projekt: Beträge von Projektnummern (ohne Kostenarten); beim Einzelbudget einer Kostenstelle negativ (abgezogen) */
     aus.projekt = w ? Number(w.projekt) || 0 : 0;
@@ -996,7 +1027,7 @@
 
   function differenz(a, b) {
     var d = summe([a]);
-    Object.keys(d).forEach(function (k) { d[k] = runde(d[k] - (b[k] || 0)); });
+    Object.keys(d).forEach(function (k) { if (k !== "aufgeteilt") d[k] = runde(d[k] - (b[k] || 0)); });
     return d;
   }
 
@@ -1218,6 +1249,12 @@
     ROLLEN: ROLLEN,
     ARTEN: ARTEN,
     POSITIONEN: POSITIONEN,
+    POSITIONEN_GESAMT: POSITIONEN_GESAMT,
+    SACH_GESAMT_AB: SACH_GESAMT_AB,
+    sachGesamt: sachGesamt,
+    positionenFuer: positionenFuer,
+    alsSachGesamt: alsSachGesamt,
+    werteFuerJahr: werteFuerJahr,
     REGELN: REGELN,
     kopie: kopie,
     findeRolle: findeRolle,

@@ -131,6 +131,15 @@
         if (teile) Object.keys(teile).forEach(function (k) { b["ks-410"][k] += teile[k]; });
       });
     });
+    /* Ab 2027 hat das Planbudget der Sachkosten keine Aufteilung mehr: ein Betrag „sachkosten“ */
+    function alsGesamt(w, f) {
+      var r = function (z) { return Math.round(z * f * 100) / 100; };
+      return { pkId: r(w.pkId), pkAd: r(w.pkAd), sachkosten: r(w.werbung + w.reise + w.sonstiges) };
+    }
+    Object.keys(daten.budgets).forEach(function (j) {
+      if (Number(j) < 2027) return;
+      Object.keys(daten.budgets[j]).forEach(function (s) { if (s.slice(0, 3) === "ks-") daten.budgets[j][s] = alsGesamt(daten.budgets[j][s], 1); });
+    });
   }
 
   wurzel.BDDemo = { fuelle: fuelle, PASSWORT: PASSWORT };

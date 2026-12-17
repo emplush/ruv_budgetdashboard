@@ -2,7 +2,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.13.6";
+  var VERSION = "0.14.0";
   var D = window.BDDaten;
   var DESIGN = "budgetdashboard-design";
   var FARBE = "budgetdashboard-farbe";
@@ -434,7 +434,7 @@
       var w = D.budgetVon(daten, jahr, "ks", n.nummer), g = D.gesamtBudgetVon(daten, jahr, "ks", n.nummer).gesamt;
       var oben = D.uebergeordnete(daten, n.nummer);
       plan.push(["Kostenstelle", n.nummer, oben ? "Kostenstelle " + oben : ""].concat(w.vorhanden
-        ? D.POSITIONEN.map(function (p) { return eur(w[p.id]); }).concat([eur(w.sachkosten), eur(w.gesamt, true), eur(g.gesamt, true)])
+        ? D.POSITIONEN.map(function (p) { return teilOhnePlan(w, p.id) ? "" : eur(w[p.id]); }).concat([eur(w.sachkosten), eur(w.gesamt, true), eur(g.gesamt, true)])
         : ["kein Planbudget"]));
       var i = D.gesamtIstVon(daten, jahr, "ks", n.nummer).gesamt, ewa = D.ewaVon(daten, jahr, n.nummer), t = (daten.ist || {})["ks-" + n.nummer];
       ist.push(["Kostenstelle", n.nummer].concat(i.vorhanden
@@ -494,6 +494,13 @@
 
   /* ---------- Planbudget-Darstellung ---------- */
 
+  /* Ab 2027 hat das Planbudget der Sachkosten keine Aufteilung mehr (Michael, 17.12.2026). Werbung, Reise/KfZ/Schulung und Sonstiges
+     werden dann am ganzen Sachkostenplan gemessen: ihr Verbrauch ist ihr Anteil am Sachkostenplan, eine eigene Ampel gibt es nicht. */
+  var TEIL_SACH = { werbung: true, reise: true, sonstiges: true };
+  function teilOhnePlan(plan, id) { return !!(plan && plan.aufgeteilt === false && TEIL_SACH[id]); }
+  function nennerVon(plan, id) { return teilOhnePlan(plan, id) ? plan.sachkosten : plan[id]; }
+  var ANTEIL_HINWEIS = "Ab 2027 gibt es für die Sachkosten nur ein Planbudget. Bei Werbung, Reise/KfZ/Schulung und Sonstiges steht deshalb ihr Anteil am Sachkostenplan.";
+
   /* Balken mit den Anteilen von Personalkosten ID, Personalkosten AD und Sachkosten */
   function anteilHtml(w) {
     if (!w.gesamt) return "";
@@ -511,9 +518,10 @@
   function positionenHtml(w) {
     return '<table class="positionen"><tbody>' +
       '<tr class="positionen__bereich fokus"><th scope="row">Sachkosten</th><td class="zahl">' + euro(w.sachkosten) + "</td></tr>" +
+      (w.aufgeteilt === false ? '<tr class="positionen__unter fokus"><td colspan="2" class="leise klein">ohne Aufteilung</td></tr>' :
       '<tr class="positionen__unter fokus"><th scope="row">Werbung</th><td class="zahl">' + euro(w.werbung) + "</td></tr>" +
       '<tr class="positionen__unter fokus"><th scope="row">Reise/KfZ/Schulung</th><td class="zahl">' + euro(w.reise) + "</td></tr>" +
-      '<tr class="positionen__unter fokus"><th scope="row">Sonstiges</th><td class="zahl">' + euro(w.sonstiges) + "</td></tr>" +
+      '<tr class="positionen__unter fokus"><th scope="row">Sonstiges</th><td class="zahl">' + euro(w.sonstiges) + "</td></tr>") +
       '<tr class="gedaempft"><th scope="row">Personalkosten ID</th><td class="zahl">' + euro(w.pkId) + "</td></tr>" +
       '<tr class="gedaempft"><th scope="row">Personalkosten AD</th><td class="zahl">' + euro(w.pkAd) + "</td></tr>" +
       '</tbody><tfoot><tr><th scope="row">Planbudget gesamt</th><td class="zahl">' + euro(w.gesamt) + "</td></tr></tfoot></table>";
@@ -571,15 +579,17 @@
   /* IST je Position mit Anteil vom Plan (über 100 % rot), dazu das ganze Vorjahr, wenn es importiert ist */
   function istPositionenHtml(plan, ist, vj) {
     function zeile(name, id, klasse) {
-      var q = plan[id] > 0 ? ist[id] / plan[id] : null;
+      var nenner = nennerVon(plan, id), anteil = teilOhnePlan(plan, id);
+      var q = nenner > 0 ? ist[id] / nenner : null;
       return "<tr" + (klasse ? ' class="' + klasse + '"' : "") + '><th scope="row">' + name + "</th>" + (vj ? '<td class="zahl leise">' + euro(vj[id]) + "</td>" : "") + '<td class="zahl">' + euro(ist[id]) + "</td>" +
-        '<td class="zahl' + (q !== null && q > 1 ? " minus" : " leise") + '">' + prozent(q) + "</td></tr>";
+        '<td class="zahl' + (!anteil && q !== null && q > 1 ? " minus" : " leise") + '"' + (anteil ? ' title="Anteil am Sachkostenplan"' : "") + ">" + prozent(q) + "</td></tr>";
     }
     return '<table class="positionen positionen--ist"><thead><tr><th><span class="sr">Position</span></th>' + (vj ? '<th class="zahl" title="IST des ganzen Vorjahres">' + (zustand.jahr - 1) + " gesamt</th>" : "") + '<th class="zahl">IST</th><th class="zahl">Verbrauch</th></tr></thead><tbody>' +
       zeile("Sachkosten", "sachkosten", "positionen__bereich fokus") +
       zeile("Werbung", "werbung", "positionen__unter fokus") + zeile("Reise/KfZ/Schulung", "reise", "positionen__unter fokus") + zeile("Sonstiges", "sonstiges", "positionen__unter fokus") +
       zeile("Personalkosten ID", "pkId", "gedaempft") + zeile("Personalkosten AD", "pkAd", "gedaempft") +
-      '</tbody><tfoot><tr><th scope="row">Gesamt</th>' + (vj ? '<td class="zahl leise">' + euro(vj.gesamt) + "</td>" : "") + '<td class="zahl">' + euro(ist.gesamt) + '</td><td class="zahl">' + prozent(plan.gesamt > 0 ? ist.gesamt / plan.gesamt : null) + "</td></tr></tfoot></table>";
+      '</tbody><tfoot><tr><th scope="row">Gesamt</th>' + (vj ? '<td class="zahl leise">' + euro(vj.gesamt) + "</td>" : "") + '<td class="zahl">' + euro(ist.gesamt) + '</td><td class="zahl">' + prozent(plan.gesamt > 0 ? ist.gesamt / plan.gesamt : null) + "</td></tr></tfoot></table>" +
+      (plan.aufgeteilt === false ? '<p class="leise klein">' + esc(ANTEIL_HINWEIS) + "</p>" : "");
   }
 
   /* IST des ganzen Vorjahres (Spalte „12 / Vorjahr“ der bisherigen Excel-Liste), nur wenn vollständig importiert */
@@ -677,7 +687,7 @@
       if (monate < 12) h.push({ art: "rot", text: "Bei gleichem Tempo ist das Planbudget im " + D.MONATE[Math.max(0, Math.ceil(monate) - 1)] + " aufgebraucht. Hochrechnung: " + D.betragText(k.hochrechnung) + "." });
     }
     KOSTENARTEN.forEach(function (z) {
-      if (z.summe) return;
+      if (z.summe || teilOhnePlan(plan, z.id)) return;
       var p = plan[z.id], i = ist[z.id];
       if (!(p > 0) && i > 0) h.push({ art: "rot", text: z.name + ": " + D.betragText(i) + " IST ohne Planbudget." });
       else if (p > 0 && mon < 12 && i / (p * mon / 12) > 1.1) h.push({ art: "gelb", text: z.name + ": " + D.prozentText(i / (p * mon / 12) - 1) + " über dem zeitanteiligen Plan." });
@@ -693,6 +703,18 @@
   function istKostenartenHtml(plan, ist, vj) {
     var mon = ist.bisMonat || 12, H = D.hochrechnungen(ist);
     function zeile(z, klasse) {
+      if (plan.vorhanden && teilOhnePlan(plan, z.id)) {
+        var sp = plan.sachkosten, ii = ist[z.id], hh = H[z.id];
+        var ka = { quote: sp > 0 ? ii / sp : null, zeitanteil: mon / 12, ampel: "" };
+        return "<tr" + (klasse ? ' class="' + klasse + '"' : "") + '><th scope="row">' + esc(z.name) + "</th>" +
+          '<td class="zahl"><strong>' + euro(ii) + "</strong></td>" +
+          '<td class="spalte-balken" title="Anteil am Sachkostenplan">' + balkenHtml(ka) + "</td>" +
+          '<td class="zahl leise">–</td><td class="zahl leise">–</td>' +
+          '<td class="zahl">' + euro(hh) + "</td>" +
+          '<td class="zahl leise" title="Anteil am Sachkostenplan">' + (sp > 0 ? prozent(hh / sp) : "–") + "</td>" +
+          '<td class="zahl leise">–</td>' +
+          (vj ? '<td class="zahl leise">' + euro(vj[z.id]) + "</td>" : "") + "</tr>";
+      }
       var p = plan.vorhanden ? plan[z.id] : 0, i = ist[z.id], rest = p - i;
       var q = p > 0 ? i / p : null, zq = p > 0 ? i / (p * mon / 12) : null;
       var kk = { quote: q, zeitanteil: mon / 12, ampel: zq === null ? "" : D.ampelVon(zq) };
@@ -711,7 +733,8 @@
       '<th class="zahl">Restbudget</th><th class="zahl">Rest in %</th><th class="zahl" title="' + esc(hochrechnungText(H)) + '">Hochrechnung</th><th class="zahl" title="Hochrechnung im Verhältnis zum Planbudget">Prognose in %</th><th class="zahl" title="Plan minus Hochrechnung: Plus bleibt übrig, Minus wird überschritten">Prognose Rest</th>' +
       (vj ? '<th class="zahl">IST ' + (zustand.jahr - 1) + " gesamt</th>" : "") + "</tr></thead><tbody>" +
       KOSTENARTEN.map(function (z) { return zeile(z, kostenartKlasse(z)); }).join("") +
-      "</tbody><tfoot>" + zeile({ id: "gesamt", name: "Gesamt" }, "") + "</tfoot></table></div>";
+      "</tbody><tfoot>" + zeile({ id: "gesamt", name: "Gesamt" }, "") + "</tfoot></table></div>" +
+      (plan.aufgeteilt === false ? '<p class="leise klein">' + esc(ANTEIL_HINWEIS) + "</p>" : "");
   }
 
   /* Plan je Kostenart mit Anteil am Planbudget */
@@ -720,7 +743,7 @@
       return "<tr" + (klasse ? ' class="' + klasse + '"' : "") + '><th scope="row">' + esc(z.name) + '</th><td class="zahl">' + euro(plan[z.id]) + '</td><td class="zahl leise">' + (plan.gesamt > 0 ? prozent(plan[z.id] / plan.gesamt) : "–") + "</td></tr>";
     }
     return '<div class="tabelle-huelle"><table class="budgettabelle kostenarten fokustabelle"><thead><tr><th>Kostenart</th><th class="zahl">Plan</th><th class="zahl">Anteil</th></tr></thead><tbody>' +
-      KOSTENARTEN.map(function (z) { return zeile(z, kostenartKlasse(z)); }).join("") +
+      KOSTENARTEN.filter(function (z) { return !teilOhnePlan(plan, z.id); }).map(function (z) { return zeile(z, kostenartKlasse(z)); }).join("") +
       "</tbody><tfoot>" + zeile({ id: "gesamt", name: "Gesamt" }, "") + "</tfoot></table></div>";
   }
 
@@ -1085,7 +1108,9 @@
     return '<section class="sachband" aria-label="Sachkosten im Fokus"><div class="sachband__kopf"><h3>Sachkosten im Fokus</h3>' +
       '<span class="leise klein">Die Personalkosten ID und AD sind weitgehend festgeschrieben. Spielraum gibt es bei den Sachkosten.</span></div>' +
       '<div class="sachband__werte">' +
-      wert("Plan Sachkosten " + zustand.jahr, euro(p), "Werbung " + euro(a.planIst.werbung) + " · Reise/KfZ/Schulung " + euro(a.planIst.reise) + " · Sonstiges " + euro(a.planIst.sonstiges)) +
+      wert("Plan Sachkosten " + zustand.jahr, euro(p), a.planIst.aufgeteilt === false
+        ? (p > 0 ? "IST-Anteile: Werbung " + prozent(a.ist.werbung / p) + " · Reise/KfZ/Schulung " + prozent(a.ist.reise / p) + " · Sonstiges " + prozent(a.ist.sonstiges / p) : "ohne Aufteilung")
+        : "Werbung " + euro(a.planIst.werbung) + " · Reise/KfZ/Schulung " + euro(a.planIst.reise) + " · Sonstiges " + euro(a.planIst.sonstiges)) +
       wert(istUeberschrift({ monat: a.monat, bisMonat: mon }).replace("IST", "IST Sachkosten"), euro(i), kk ? "<strong>" + prozent(kk.quote) + "</strong> Verbrauch · Rest " + euro(p - i) : "") +
       wert("Hochrechnung zum Jahresende", euro(a.hochSach), kk ? zzvHtml(kk) + " Verbrauch der Hochrechnung" : "") +
       '<div class="sachband__wert sachband__wert--ewa"><span class="sachband__titel">Aktueller EWA-Wert (Sachkosten)</span><strong>' + (ewa.vorhanden ? euro(ewa.wert) : "–") + "</strong>" +
@@ -1209,17 +1234,22 @@
     if (!w) return null;
     if (art === "pn") return { gesamt: w.betrag !== undefined ? Number(w.betrag) || 0 : D.POSITIONEN.reduce(function (s, p) { return s + (Number(w[p.id]) || 0); }, 0) };
     var aus = { gesamt: 0 };
-    D.POSITIONEN.forEach(function (p) { aus[p.id] = Number(w[p.id]) || 0; aus.gesamt += aus[p.id]; });
+    protokollPositionen(w).forEach(function (p) { aus[p.id] = Number(w[p.id]) || 0; aus.gesamt += aus[p.id]; });
+    if (aus.sachkosten === undefined) aus.sachkosten = Math.round((aus.werbung + aus.reise + aus.sonstiges) * 100) / 100;
     aus.gesamt = Math.round(aus.gesamt * 100) / 100;
     return aus;
   }
+
+  /* Einträge ab 2027 haben die Sachkosten als einen Betrag */
+  function protokollPositionen(w) { return w && w.sachkosten !== undefined && w.werbung === undefined ? D.POSITIONEN_GESAMT : D.POSITIONEN; }
 
   function protokollAenderung(e) {
     var v = protokollWerte(e.art, e.vorher), n = protokollWerte(e.art, e.nachher);
     if (!v) return "neu eingetragen";
     if (!n) return "entfernt";
     if (e.art === "pn") return "Budget " + euro(v.gesamt) + " → " + euro(n.gesamt);
-    var teile = D.POSITIONEN.filter(function (p) { return v[p.id] !== n[p.id]; }).map(function (p) { return esc(p.name) + " " + euro(v[p.id]) + " → " + euro(n[p.id]); });
+    var pos = protokollPositionen(e.nachher) === protokollPositionen(e.vorher) ? protokollPositionen(e.nachher) : D.POSITIONEN_GESAMT;
+    var teile = pos.filter(function (p) { return (v[p.id] || 0) !== (n[p.id] || 0); }).map(function (p) { return esc(p.name) + " " + euro(v[p.id]) + " → " + euro(n[p.id]); });
     return teile.length ? teile.join("<br>") : "keine Änderung der Beträge";
   }
 
@@ -1324,10 +1354,12 @@
     var reihe = art === "ks" ? ksReihe() : l.map(function (n) { return { n: n, art: "" }; });
     /* Spalte Projektnummern nur, wenn Projektnummern zu Kostenstellen gehören: Beim Einzelbudget werden sie abgezogen */
     var mitPn = art === "ks" && (daten.projekte || []).some(function (p) { return p.ks && D.findeNummer(daten, "ks", p.ks); });
+    /* Ab 2027 nur eine Spalte für die Sachkosten */
+    var sachEins = D.sachGesamt(jahr);
     function betraege(w, mitMinus) {
       function z(v, klasse) { return '<td class="zahl' + (klasse ? " " + klasse : "") + (mitMinus && v < 0 ? " minus" : "") + '">' + (w.vorhanden ? euro(v) : "–") + "</td>"; }
       if (art === "pn") return '<td class="zahl summe gruppe"><strong>' + (w.vorhanden ? euro(w.gesamt) : "–") + "</strong></td>";
-      return z(w.pkId, "gruppe") + z(w.pkAd) + z(w.werbung, "gruppe") + z(w.reise) + z(w.sonstiges) + z(w.sachkosten, "summe") +
+      return z(w.pkId, "gruppe") + z(w.pkAd) + (sachEins ? z(w.sachkosten, "gruppe summe") : z(w.werbung, "gruppe") + z(w.reise) + z(w.sonstiges) + z(w.sachkosten, "summe")) +
         (mitPn ? '<td class="zahl gruppe">' + (w.vorhanden && w.projekt ? euro(w.projekt) : '<span class="leise">–</span>') + "</td>" : "") +
         '<td class="zahl summe gruppe' + (mitMinus && w.gesamt < 0 ? " minus" : "") + '"><strong>' + (w.vorhanden ? euro(w.gesamt) : "–") + "</strong></td>";
     }
@@ -1360,7 +1392,7 @@
         var letzte = oben ? "" : " letzte";
         html += gb.eingetragen.vorhanden
           ? '<tr class="unter einzel' + letzte + (e.gesamt < 0 ? " fehlerzeile" : "") + '">' + ek + betraege(e, true) + (oben ? aktionen(true) : "<td></td>") + "</tr>"
-          : '<tr class="unter einzel ohne' + letzte + '">' + ek + '<td colspan="' + (mitPn ? 8 : 7) + '" class="leise klein">Noch kein Einzelbudget für ' + esc(n.nummer) + " eingetragen.</td>" + (oben ? aktionen(true) : "<td></td>") + "</tr>";
+          : '<tr class="unter einzel ohne' + letzte + '">' + ek + '<td colspan="' + ((mitPn ? 8 : 7) - (sachEins ? 3 : 0)) + '" class="leise klein">Noch kein Einzelbudget für ' + esc(n.nummer) + " eingetragen.</td>" + (oben ? aktionen(true) : "<td></td>") + "</tr>";
       }
       return html;
     }).join("");
@@ -1370,10 +1402,10 @@
       (art === "ks" ? '<p class="leise klein">Eine Kostenstelle mit Unterkostenstellen steht zweimal da: oben mit dem Gesamtbudget und eingerückt mit ihrem Einzelbudget, das Du einträgst. Das Gesamtbudget rechnet das Tool aus: Einzelbudget plus Unterkostenstellen. Projektnummern einer Kostenstelle sind in ihrem Budget enthalten.</p>' : "") +
       (l.length ? '<div class="tabelle-huelle"><table class="budgettabelle planbudgettabelle' + (art === "pn" ? " planbudgettabelle--pn" : "") + '"><thead>' +
         (art === "pn" ? '<tr><th>Projektnummer</th><th>Kostenstelle</th><th class="zahl gruppe">Budget</th><th><span class="sr">Aktion</span></th></tr>'
-          : '<tr class="gruppenkopf"><th rowspan="2">' + esc(a.name) + '</th><th colspan="2" class="gruppe">Personalkosten</th><th colspan="4" class="gruppe">Sachkosten</th>' +
+          : '<tr class="gruppenkopf"><th rowspan="2">' + esc(a.name) + '</th><th colspan="2" class="gruppe">Personalkosten</th><th colspan="' + (sachEins ? 1 : 4) + '" class="gruppe">Sachkosten</th>' +
             (mitPn ? '<th rowspan="2" class="zahl gruppe" title="Projektnummern dieser Kostenstelle, beim Einzelbudget abgezogen">Projekt&shy;nummern</th>' : "") +
             '<th rowspan="2" class="zahl gruppe">Gesamt</th><th rowspan="2"><span class="sr">Aktion</span></th></tr>' +
-            '<tr><th class="zahl gruppe">ID</th><th class="zahl">AD</th><th class="zahl gruppe">Werbung</th><th class="zahl">Reise/KfZ/Schulung</th><th class="zahl">Sonstiges</th><th class="zahl">Summe</th></tr>') +
+            '<tr><th class="zahl gruppe">ID</th><th class="zahl">AD</th>' + (sachEins ? '<th class="zahl gruppe" title="Ab 2027 ohne Aufteilung">Gesamt</th>' : '<th class="zahl gruppe">Werbung</th><th class="zahl">Reise/KfZ/Schulung</th><th class="zahl">Sonstiges</th><th class="zahl">Summe</th>') + "</tr>") +
         "</thead><tbody>" + zeilen + "</tbody>" +
         '<tfoot><tr><th scope="row"' + (art === "pn" ? ' colspan="2"' : "") + ">Summe " + esc(a.mehrzahl) + (art === "ks" ? '<span class="planbudget__wer">Unterkostenstellen nur einmal</span>' : "") + "</th>" + betraege(Object.assign({ vorhanden: true }, s)) + "<td></td></tr></tfoot></table></div>"
         : '<p class="leer-hinweis">Noch keine ' + esc(a.mehrzahl) + ' angelegt. <a href="#/verwaltung/' + (art === "ks" ? "kostenstellen" : "projekte") + '">Jetzt anlegen</a></p>') +
@@ -1401,6 +1433,7 @@
     var w = D.budgetVon(zustand.daten, zustand.jahr, art, nummer);
     var jahr = zustand.jahr;
     if (art === "pn") return pnBudgetDialog(nummer, w, jahr);
+    var sachEins = D.sachGesamt(jahr), pos = D.positionenFuer(jahr);
     /* Übergreifende Kostenstelle: eingetragen wird ihr eigenes Budget, nicht das Gesamtbudget */
     function summenName() {
       var g = D.gesamtBudgetVon(zustand.daten, jahr, "ks", nummer);
@@ -1414,18 +1447,21 @@
       '<p class="leise klein">Gib die Beträge in EUR mit zwei Nachkommastellen ein, zum Beispiel 12.500,00. Leere Felder zählen als 0,00 EUR.</p>' +
       gesamtHinweisHtml(art, nummer, jahr) +
       feld(D.POSITIONEN[0]) + feld(D.POSITIONEN[1]) +
-      '<fieldset class="sachkosten"><legend>Sachkosten</legend>' + D.POSITIONEN.filter(function (p) { return p.sach; }).map(feld).join("") + "</fieldset>" +
-      '<div class="summenzeile"><span>Sachkosten</span><strong data-sach></strong></div>' +
+      (sachEins
+        ? '<fieldset class="sachkosten"><legend>Sachkosten</legend>' + feld({ id: "sachkosten", name: "Planbudget Sachkosten", sach: true }) +
+          '<p class="leise klein">Ab 2027 gibt es für die Sachkosten ein Planbudget ohne Aufteilung. Das IST zeigt das Tool weiter nach Werbung, Reise/KfZ/Schulung und Sonstiges.</p></fieldset>'
+        : '<fieldset class="sachkosten"><legend>Sachkosten</legend>' + D.POSITIONEN.filter(function (p) { return p.sach; }).map(feld).join("") + "</fieldset>" +
+          '<div class="summenzeile"><span>Sachkosten</span><strong data-sach></strong></div>') +
       '<div class="summenzeile summenzeile--gesamt"><span>' + summenName() + '</span><strong data-gesamt></strong></div>' +
       '<p class="fehlertext" hidden></p>',
       '<button type="button" class="btn btn--rahmen" data-schliessen>Abbrechen</button><button type="submit" class="btn btn--primaer">Planbudget speichern</button>',
       function (f) {
         var werte = {};
-        D.POSITIONEN.forEach(function (p) { werte[p.id] = f[p.id].value; });
-        for (var i = 0; i < D.POSITIONEN.length; i++) {
-          if (D.leseBetrag(werte[D.POSITIONEN[i].id]) === null) {
-            zeigeFehler(f, "Prüfe bitte den Betrag bei „" + D.POSITIONEN[i].name + "“. Erlaubt sind Beträge ab 0,00 EUR, zum Beispiel 12.500,00 EUR.");
-            f[D.POSITIONEN[i].id].focus();
+        pos.forEach(function (p) { werte[p.id] = f[p.id].value; });
+        for (var i = 0; i < pos.length; i++) {
+          if (D.leseBetrag(werte[pos[i].id]) === null) {
+            zeigeFehler(f, "Prüfe bitte den Betrag bei „" + pos[i].name + "“. Erlaubt sind Beträge ab 0,00 EUR, zum Beispiel 12.500,00 EUR.");
+            f[pos[i].id].focus();
             return;
           }
         }
@@ -1438,9 +1474,9 @@
       });
     function rechne() {
       var z = {};
-      D.POSITIONEN.forEach(function (p) { z[p.id] = D.leseBetrag(form[p.id].value) || 0; });
-      var sach = z.werbung + z.reise + z.sonstiges;
-      form.querySelector("[data-sach]").textContent = D.betragText(sach);
+      pos.forEach(function (p) { z[p.id] = D.leseBetrag(form[p.id].value) || 0; });
+      var sach = sachEins ? z.sachkosten : z.werbung + z.reise + z.sonstiges;
+      if (!sachEins) form.querySelector("[data-sach]").textContent = D.betragText(sach);
       form.querySelector("[data-gesamt]").textContent = D.betragText(z.pkId + z.pkAd + sach);
     }
     form.addEventListener("input", rechne);
@@ -1520,6 +1556,7 @@
         return zeile(z.gesamt ? gesamtName : z.name, z.summe ? "teilsumme" : z.gesamt ? "gesamtzeile" : "", function (sp) {
           var w = sp[feld];
           if (feld === "i" && !w.vorhanden) return '<span class="leise">–</span>';
+          if (feld === "w" && teilOhnePlan(w, z.id)) return '<span class="leise" title="Ab 2027 ohne Aufteilung">–</span>';
           return z.gesamt ? "<strong>" + euro(w[z.id]) + "</strong>" : euro(w[z.id]);
         });
       }).join("");
@@ -1566,7 +1603,7 @@
       var zahl = function (z) { return (Number(z) || 0).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }); };
       var pz = function (q) { return q === null || q === undefined || !isFinite(q) ? "" : (q * 100).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }) + " %"; };
       function block(titel, zeilen) { return [titel].concat(spalten.map(function (sp) { return sp.name; })).join("\t") + "\n" + zeilen.join("\n"); }
-      var teile = [block("Planbudget Kostenstelle " + nummer + " " + jahr, zeilenListe.map(function (z) { return [z.gesamt ? "Planbudget gesamt" : z.name].concat(spalten.map(function (sp) { return zahl(sp.w[z.id]); })).join("\t"); }))];
+      var teile = [block("Planbudget Kostenstelle " + nummer + " " + jahr, zeilenListe.map(function (z) { return [z.gesamt ? "Planbudget gesamt" : z.name].concat(spalten.map(function (sp) { return teilOhnePlan(sp.w, z.id) ? "" : zahl(sp.w[z.id]); })).join("\t"); }))];
       if (mitIst) {
         teile.push(block(istUeberschrift(gi.gesamt) + " Kostenstelle " + nummer, [["Stand"].concat(spalten.map(function (sp) { return sp.i.vorhanden ? D.standText(sp.i.stand, sp.i.monat).replace("Stand ", "") : ""; })).join("\t")]
           .concat(zeilenListe.map(function (z) { return [z.gesamt ? "IST gesamt" : z.name].concat(spalten.map(function (sp) { return sp.i.vorhanden ? zahl(sp.i[z.id]) : ""; })).join("\t"); }))
@@ -1663,6 +1700,17 @@
       var q = p > 0 ? i / p : null, hq = p > 0 ? hoch / p : null;
       var klasse = fokusKlasse(z.id);
       var kopf = '<tr class="' + klasse + '"><th scope="row">' + esc(z.gesamt ? "Gesamt" : z.name) + "</th>";
+      if (plan.vorhanden && teilOhnePlan(plan, z.id)) {
+        /* Ab 2027: kein eigener Plan, Verbrauch = Anteil am Sachkostenplan, ohne Ampel */
+        var sp = plan.sachkosten, aq = sp > 0 ? i / sp : null, ahq = sp > 0 ? hoch / sp : null, t = ' title="Anteil am Sachkostenplan"';
+        zeilen.push(kopf + zelle("–", "leise") + zelle("–", "leise") + zelle("<strong>" + euro(i) + "</strong>") +
+          '<td class="zahl leise"' + t + ">" + prozent(aq) + "</td>" + zelle("–", "leise") + zelle(euro(hoch)) +
+          '<td class="leise"' + t + ">" + (ahq === null ? "–" : prozent(ahq)) + "</td></tr>");
+        zeilen2.push(kopf + zelle(euro(hoch)) + zelle("–", "leise") +
+          zelle(vz ? euro(vz[z.id]) : "–", "leise") + zelle(vz && vz[z.id] ? prozent((i - vz[z.id]) / vz[z.id], true) : "–", "leise") +
+          (vj ? zelle(euro(vj[z.id]), "leise") + zelle(vj[z.id] ? prozent((hoch - vj[z.id]) / vj[z.id], true) : "–", "leise") : "") + "</tr>");
+        return;
+      }
       zeilen.push(kopf + zelle(p === null ? "–" : euro(p)) + zelle(zp === null ? "–" : euro(zp), "leise") + zelle("<strong>" + euro(i) + "</strong>") +
         zelle(prozent(q), q !== null && q > 1 ? "minus" : "") +
         zelle(p === null ? "–" : euro(p - i), p !== null && p - i < 0 ? "minus" : "") +
@@ -1676,7 +1724,8 @@
     html += '<section class="karte bereich-tabelle"><div class="bereich-tabelle__kopf"><h2>Plan und IST je Position</h2></div>' +
       '<p class="leise klein">Die Sachkosten stehen oben und sind hervorgehoben. Die Personalkosten ID und AD sind weitgehend festgeschrieben und deshalb blasser. ' +
       "„Plan bis " + bis + "“ ist der zeitanteilige Plan (" + mon + " von 12 Monaten), „Verbrauch“ das IST vom Plan. „Hochrechnung zum Jahresende“ schreibt das IST " +
-      (H.saisonal ? "nach dem Verlauf des Vorjahres" : "gleichmäßig") + " bis Dezember fort, „Verbrauch der Hochrechnung“ ist die Hochrechnung vom Plan: " + esc(D.ampelText()) + ".</p>" +
+      (H.saisonal ? "nach dem Verlauf des Vorjahres" : "gleichmäßig") + " bis Dezember fort, „Verbrauch der Hochrechnung“ ist die Hochrechnung vom Plan: " + esc(D.ampelText()) + "." +
+      (plan.aufgeteilt === false ? " " + esc(ANTEIL_HINWEIS) + " Zusammen ergeben die drei Anteile den Verbrauch der Sachkosten." : "") + "</p>" +
       '<div class="tabelle-huelle"><table class="budgettabelle detailtabelle fokustabelle"><thead><tr><th>Position</th><th class="zahl">Plan</th><th class="zahl">Plan bis<br>' + bis + '</th><th class="zahl">IST</th><th class="zahl">Verbrauch</th><th class="zahl">Restbudget</th>' +
       '<th class="zahl">Hochrechnung<br>zum Jahresende</th><th>Verbrauch der<br>Hochrechnung</th></tr></thead><tbody>' + zeilen.join("") + "</tbody></table></div>" +
       diagrammHtml(plan.vorhanden ? plan : D.summe([]), ist, vz, "") + "</section>" +
